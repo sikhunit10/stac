@@ -41,7 +41,7 @@ class _StacMaskInputFormatter extends TextInputFormatter {
   ) {
     if (mask.isEmpty) return newValue;
 
-    final raw = _unmask(newValue.text, oldValue.text);
+    final raw = _unmask(newValue.text, oldValue);
     final buffer = StringBuffer();
     var rawIndex = 0;
 
@@ -67,10 +67,10 @@ class _StacMaskInputFormatter extends TextInputFormatter {
 
   /// Returns the characters of [text] that belong to the `#` tokens.
   ///
-  /// [text] usually is the previous output [oldText] plus an edit, so it
+  /// [text] usually is the previous output [oldValue] plus an edit, so it
   /// contains the literals of the [mask]. They are skipped where the mask has
   /// them, because the rule can accept them too, e.g. the `1` in `+1 ###`.
-  String _unmask(String text, String oldText) {
+  String _unmask(String text, TextEditingValue oldValue) {
     final buffer = StringBuffer();
     var textIndex = 0;
 
@@ -79,10 +79,7 @@ class _StacMaskInputFormatter extends TextInputFormatter {
         textIndex += _literalLength(
           part[0]!,
           text.substring(textIndex),
-          wasInText: oldText.startsWith(
-            part[0]!,
-            min(part.start, oldText.length),
-          ),
+          wasInText: _keptLiteral(part, oldValue),
         );
         continue;
       }
@@ -100,18 +97,38 @@ class _StacMaskInputFormatter extends TextInputFormatter {
     return buffer.toString();
   }
 
+  /// Whether [oldValue] contains the [literal] and the edit didn't replace it.
+  bool _keptLiteral(Match literal, TextEditingValue oldValue) {
+    final selection = oldValue.selection;
+    final isReplaced =
+        selection.start <= literal.start && selection.end >= literal.end;
+    return !isReplaced &&
+        oldValue.text.startsWith(
+          literal[0]!,
+          min(literal.start, oldValue.text.length),
+        );
+  }
+
   /// The number of characters at the start of [text] that are part of
   /// [literal].
   ///
   /// A match of only characters that the rule accepts can also be typed input:
   /// `9` is in `+91 `, but it can be the first typed digit. It counts only if
   /// it is the whole [literal] and the literal [wasInText] before the edit.
+  ///
+  /// The same goes for such characters at the end of a match that stops before
+  /// the last one of the [literal]: in `/27`, only the `/` is part of `/20`.
   int _literalLength(String literal, String text, {required bool wasInText}) {
     var length = 0;
     while (length < literal.length &&
         length < text.length &&
         literal[length] == text[length]) {
       length += 1;
+    }
+    if (!wasInText && literal.substring(length).split('').any(_isAllowed)) {
+      while (length > 0 && _isAllowed(literal[length - 1])) {
+        length -= 1;
+      }
     }
     final isLiteral =
         (length == literal.length && wasInText) ||

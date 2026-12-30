@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:stac/src/utils/input_formatters.dart';
 
@@ -48,11 +49,12 @@ void main() {
         String text, {
         required String mask,
         String oldText = '',
+        TextSelection oldSelection = const TextSelection.collapsed(offset: -1),
       }) {
         return InputFormatterType.mask
             .format(r'\d', mask: mask)
             .formatEditUpdate(
-              TextEditingValue(text: oldText),
+              TextEditingValue(text: oldText, selection: oldSelection),
               TextEditingValue(text: text),
             );
       }
@@ -98,6 +100,47 @@ void main() {
         const mask = '+1 (###) ###-####';
         expect(edit('+1 (415) 555-2671', mask: mask).text, '+1 (415) 555-2671');
         expect(edit('4155552671', mask: mask).text, '+1 (415) 555-2671');
+      });
+
+      test('keeps pasted digits that are equal to the start of a literal', () {
+        expect(edit('12/27', mask: '##/20##').text, '12/2027');
+        expect(edit('12/2027', mask: '##/20##').text, '12/2027');
+        expect(edit('+98765', mask: '+91 #####-#####').text, '+91 98765');
+        expect(
+          edit('+919876543210', mask: '+91 #####-#####').text,
+          '+91 98765-43210',
+        );
+      });
+
+      test('keeps a typed digit that replaces a selected literal', () {
+        expect(
+          edit(
+            '0',
+            mask: '0####',
+            oldText: '0555',
+            oldSelection: const TextSelection(baseOffset: 0, extentOffset: 4),
+          ).text,
+          '00',
+        );
+        expect(
+          edit(
+            '0',
+            mask: '0####',
+            oldText: '0555',
+            oldSelection: const TextSelection(baseOffset: 4, extentOffset: 0),
+          ).text,
+          '00',
+        );
+        // The literal is not selected, so it is still skipped.
+        expect(
+          edit(
+            '06',
+            mask: '0####',
+            oldText: '0555',
+            oldSelection: const TextSelection(baseOffset: 1, extentOffset: 4),
+          ).text,
+          '06',
+        );
       });
 
       test('removes digits one by one', () {
